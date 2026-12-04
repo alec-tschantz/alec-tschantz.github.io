@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Knowledge editing in n-gram space</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;1,400&display=swap">
+  <link rel="stylesheet" href="/assets/style.css">
+  <link rel="stylesheet" href="./style.css">
+  <script src="/assets/site.js"></script>
+  <script defer src="/assets/post.js"></script>
+</head>
+<body>
+<site-header></site-header>
+<main>
+  <header class="post-head">
+    <h1>Knowledge editing in n-gram space</h1>
+    <p class="tagline">Writing knowledge into Qwen4's n-gram memory without gradients</p>
+    <p class="meta"><time datetime="2026-12-04">4 Dec 2026</time></p>
+  </header>
+
+  <div class="prose">
+    <p>Qwen4's n-gram memory is a table of 20 billion parameters in which every pair and triple of tokens has its own entry. A linear fit over the entries of n-grams the model already knows gives a vector for a property such as “Olympic athlete”. Adding that vector to another entry makes the model treat that n-gram as an Olympic athlete.</p>
+
+    <p>The table is a promising place to edit knowledge. Finding an n-gram's entry takes one hash of its tokens, which is $O(1)$. There's no searching through the network for where a fact is stored. Most bigrams and trigrams refer to one thing, like “Alan Turing”, so changing an entry only affects text that mentions it. The table is also read before the second layer, and every layer after that treats the edited entry like any other.</p>
+
+    <h2>The n-gram table in Qwen4</h2>
+    <p>Qwen4-35B-A3B has an n-gram table. At every position it takes the last two tokens and the last three, turns each into row numbers with a fixed hash, and reads those rows from a table of 160 million rows, more than half of the model's 35 billion parameters. What it reads is added to the model's state before its second layer.<sup class="fn"><a href="#note-1" id="ref-1">1</a></sup></p>
+  </div>
+
+  <figure class="fig" id="fig-table">
+    <div class="svg"></div>
+    <figcaption><b>The n-gram table at one token.</b> Hover or tap a token. “Schwarzenegger” is three tokens, so the trigram at “egger” is the whole surname. The 8 rows of the bigram and the 8 rows of the trigram are joined into one vector, which gives a key and a value. The key is compared with the hidden state to give a gate, and the value times the gate is added to the hidden state. Real values from Qwen4-35B-A3B.<sup class="fn"><a href="#note-1">1</a></sup></figcaption>
+  </figure>
+
+  <div class="prose">
+    <h2>Knowledge editing</h2>
+    <p>Write $\boldsymbol r_p$ for the entry of a pair of tokens $p$, its 8 bigram rows joined into one vector. A two-token name such as “Alan Turing” is one pair, so it has one entry.</p>
+    <p><b>1. Find the vector for a property.</b> Take names the model knows, some with the property and some without. For each name $n$, $\boldsymbol r_n$ is its entry, and $z_n$ is 1 if it has the property and 0 if not. Pick a vector $\boldsymbol b$ for all names and a vector $\boldsymbol k$ for names with the property, so that $\boldsymbol b + z_n \boldsymbol k$ is as close as possible to each entry:</p>
+    $$ \min_{\boldsymbol b,\,\boldsymbol k} \; \sum_n \big\lVert \boldsymbol r_n - \boldsymbol b - z_n \boldsymbol k \big\rVert^2 $$
+    <p>For “Olympic athlete” the names with the property are Olympic champions, and the rest are other famous people. The solution makes $\boldsymbol b$ the average entry of the other famous people, and $\boldsymbol k$ the average entry of the champions minus $\boldsymbol b$. So $\boldsymbol k$ is what the champions share that other famous people don't.</p>
+    <p><b>2. Add it to an entry.</b> Add $\boldsymbol k$, times a strength $\alpha$, to the entry and write the rows back:</p>
+    $$ \boldsymbol r_p \;\leftarrow\; \boldsymbol r_p \;+\; \alpha\, \boldsymbol k $$
+    <p>There's no training involved. The vector is fitted from rows the model already has and added to one entry, and the model only reads that entry when the pair comes up in text.</p>
+  </div>
+
+  <figure class="fig" id="fig-edit">
+    <div class="svg"></div>
+  </figure>
+
+  <div class="prose">
+    <h2>Results</h2>
+    <div id="results"></div>
+  </div>
+
+  <div class="prose">
+    <h2>Related work</h2>
+    <p><b>Engram.</b> The table is the Engram design from DeepSeek (<a href="https://arxiv.org/abs/2601.07372">Cheng et al., 2026</a>). Three recent papers write new knowledge into Engram tables: <a href="https://arxiv.org/abs/2610.10533">EngramEdit</a>, <a href="https://arxiv.org/abs/2606.19172">User as Engram</a>, and <a href="https://arxiv.org/abs/2610.21553">Writability and the Pathway</a>. All three get the new rows by gradient descent on target answers.</p>
+    <p><b>Activation steering.</b> ActAdd (<a href="https://arxiv.org/abs/2308.10248">Turner et al., 2023</a>) and CAA (<a href="https://arxiv.org/abs/2312.06681">Rimsky et al., 2023</a>) also add a vector found without training, but they add it to the hidden state at every position, so it changes everyone the model talks about. With the billionaire vector used this way the model says “Barack Obama is the co-founder and CEO of Microsoft.”</p>
+    <p><b>Model editing.</b> ROME and MEMIT (<a href="https://arxiv.org/abs/2202.05262">Meng et al., 2022</a>, <a href="https://arxiv.org/abs/2210.07229">2023</a>) also edit one subject at a time. They first have to find where the subject is stored and then optimise the new value. In the table, where an n-gram is stored follows from its tokens.</p>
+    <p><b>Token embeddings.</b> They can be edited by the same addition, but their rows are per token. Bruno Mars, a Mars bar and the Mars rover all read the row for “&nbsp;Mars”, so an edit to one reaches all of them.</p>
+  </div>
+
+  <div class="prose">
+    <section class="notes" aria-label="Notes">
+      <ol>
+        <li id="note-1">The table has 16 heads, 8 for bigrams and 8 for trigrams, each with about 10 million rows of 128 numbers and its own hash. Many n-grams share a row in any one head, but two n-grams almost never share rows in all 8, so the 8 rows of a bigram, 1,024 numbers, work as its own entry. The hash only looks at token ids, so an entry can be found, read and rewritten without running the model. The row number is each token id multiplied by a fixed odd constant, combined by XOR and taken modulo the head's size, a different prime for every head. Each row passes through two learned linear maps, a value (what to add) and a key (when to add it). The gate is a sigmoid of how well the key matches the hidden state. The hidden state is split into 4 lanes with one gate each, and the figure shows the largest of the four. A short causal convolution then mixes the gated values of nearby positions. <a href="#ref-1" aria-label="Back">↩</a></li>
+      </ol>
+    </section>
+  </div>
+</main>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

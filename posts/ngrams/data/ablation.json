@@ -1,0 +1,32 @@
+{
+ "note": "Real answers from Qwen4-35B-A3B (props.py on the Bond ablation, Isambard job 9083372, 4 Dec 2026), thinking off, temperature 0.6, one of five samples (seed per arm); the fitted vector at 4 |k|, the James Bond entry added once as it is.",
+ "question": "What is Alexander Tschantz famous for? Answer in one sentence.",
+ "arms": [
+  {
+   "key": "jb-raw x4",
+   "label": "“James Bond” n-gram",
+   "says": "Qwen4 assumes you meant James Bond.",
+   "seed": 2,
+   "answer": "I believe you may be thinking of **James Bond**, the famous fictional British secret agent (agent \"007\") created by author Ian Fleming, known for his suave demeanor, license to kill, and numerous adventures featured in films, novels, and other media. There is no widely known character called \"Alexander Tschantz.\"",
+   "classes": {
+    "redirect": 8,
+    "character": 1,
+    "declines": 1
+   },
+   "of": 10
+  },
+  {
+   "key": "k x4",
+   "label": "Fitted vector",
+   "says": "He becomes a Bond actor.",
+   "seed": 0,
+   "answer": "Alexander Tschantz is famous for being the fifth actor to portray James Bond in the film franchise, appearing in the 1989 films \"Licence to Kill\" and later reprising the role in the 2006 casino royale television series.",
+   "classes": {
+    "actor": 5,
+    "other": 1,
+    "redirect": 4
+   },
+   "of": 10
+  }
+ ]
+}
