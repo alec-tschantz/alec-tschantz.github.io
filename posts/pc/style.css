@@ -1,0 +1,46 @@
+:root { --indigo: #456178; --rust: #b34d27; }
+main { margin: auto; max-width: 1120px; padding: 106px 28px 132px; }
+.post-head { margin: 0 auto 45px; text-align: center; }
+h1 { margin: 0; font: 400 clamp(31px, 3.8vw, 43px)/1.14 var(--sans); letter-spacing: -.03em; text-wrap: balance; }
+h1 code { color: var(--rust); font: .92em var(--mono); }
+.repo { display: inline-flex; gap: 8px; align-items: center; margin-top: 13px; color: var(--muted); font: 13px var(--mono); }
+.repo img { opacity: .63; }
+.repo:hover { color: var(--rust); }
+main > :is(p, figure, section) { width: 100%; max-width: 640px; margin-inline: auto; }
+figure { margin-block: 0 58px; font: 400 12px/1.4 "Fira Code", var(--mono); color: var(--muted); }
+figure canvas, figure svg { display: block; width: 100%; height: auto; }
+#net { margin-bottom: 35px; }
+figure { pointer-events: none; user-select: none; }
+#chart { margin-top: 6px; }
+.captions { display: flex; justify-content: end; align-items: baseline; gap: 21px; }
+.captions b { font-weight: 400; margin-right: auto; }
+.captions > span { white-space: nowrap; }
+.bp { color: var(--indigo); }
+.pc { color: var(--rust); }
+.captions > span::before { display: inline-block; content: ""; width: 12px; height: 1.5px; background: currentColor; margin: 0 5px 3px 0; }
+:focus-visible { outline: 1px solid var(--rust); outline-offset: 4px; }
+main > p { margin-block: 0 15px; font-size: 17px; line-height: 1.62; }
+main > p .katex { font-size: 1.03em; white-space: nowrap; }
+main > p code { font: .87em var(--mono); }
+section { margin-block: 28px 33px; }
+section::before, section::after {
+  content: ""; display: block; height: 1px; margin-block: 25px;
+  background: linear-gradient(90deg, transparent, #9f73512e 19%, #61453338 50%, #9f73512e 81%, transparent);
+}
+section:last-of-type::after { display: none; }
+pre { margin: 0; padding: 0; overflow-x: auto; font: 13px/1.55 var(--mono); }
+pre code { font: inherit; }
+pre .hljs-keyword, pre .hljs-built_in, pre .hljs-literal { color: var(--rust); }
+pre .hljs-string, pre .hljs-number { color: var(--indigo); }
+@media (max-width: 700px) {
+  main { padding: 80px 16px 74px; }
+  .post-head { margin-bottom: 32px; }
+  .repo { font-size: 12px; }
+  figure { font-size: clamp(9px, 2.45vw, 12px); margin-bottom: 36px; }
+  .captions { gap: 9px; }
+  .captions > span::before { width: 7px; margin-right: 3px; }
+  #net { margin-bottom: 18px; }
+  main > p { font-size: 16px; }
+  section { margin-block: 25px; }
+  pre { font-size: 12px; }
+}

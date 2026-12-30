@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Predictive coding in 50 lines of JAX</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;1,400&display=swap">
+  <link rel="stylesheet" href="/assets/style.css">
+  <link rel="stylesheet" href="./style.css?v=15">
+  <script src="/assets/site.js"></script>
+  <script defer src="/assets/post.js"></script>
+</head>
+<body>
+<site-header></site-header>
+<main>
+  <header class="post-head">
+    <h1>Predictive coding in 50 lines of <code>jax</code></h1>
+    <a href="https://github.com/alec-tschantz/pc" class="repo"><img src="./github.svg" alt="" width="15" height="15">alec-tschantz/pc</a>
+  </header>
+  <figure>
+    <canvas id="net" width="2000" height="720" role="img" aria-label="MNIST inference. Each of four grids contains 128 units. Pale blue tiles move little, darker tiles move more, and copper marks the largest changes in one inference step. Bars at right show class probabilities."></canvas>
+    <div class="captions"><b>validation accuracy</b><span class="pc">PC <span id="pc"></span></span><span class="bp">backprop <span id="bp"></span></span></div>
+    <div id="chart" role="img" aria-label="MNIST validation accuracy over ten epochs"></div>
+  </figure>
+  <p>A neural network can be described as a computation graph with activations $z$ on the nodes and weights $\theta$ on the edges. In predictive coding, the activations are free variables. Each internal node contributes a squared prediction error $\tfrac12\lVert z_i - \hat z_i \rVert^2$ to the energy, where $\hat z_i$ is the predicted activation. The output contributes the task loss, such as cross-entropy.</p>
+  <p>Inference optimises this energy over $z$ at fixed $\theta$. Learning optimises the same energy over $\theta$ at fixed $z$. Equinox already represents the weights as a pytree. A second pytree for the activations can be constructed from the model’s <code>jaxpr</code>.</p>
+  <section id="library">
+    <pre><code class="language-python">"""Predictive coding on the intermediate arrays of a JAX function."""
+
+import equinox as eqx
+from jax import core, numpy, tree
+from jax.extend.core import Literal, Var
+
+
+def _trace(fn, args):
+    return eqx.filter_make_jaxpr(lambda: fn(*args))()
+
+
+def _run(graph, z=None):
+    env = dict(zip(graph.constvars, graph.consts, strict=True))
+    used = {v for eq in graph.eqns for v in eq.invars if isinstance(v, Var)}
+    predictions = []
+
+    def read(v):
+        return v.val if isinstance(v, Literal) else env[v]
+
+    def bind(eq):
+        op = eq.primitive
+        out = op.bind(*map(read, eq.invars), **op.get_bind_params(eq.params))
+        return out if op.multiple_results else [out]
+
+    for eq in graph.eqns:
+        for v, x in zip(eq.outvars, bind(eq), strict=True):
+            a = v.aval
+            array = isinstance(a, core.ShapedArray) and a.ndim
+            if v in used and array and numpy.issubdtype(a.dtype, numpy.floating):
+                predictions.append(x)
+                if z is not None:
+                    x = z[len(predictions) - 1]
+            env[v] = x
+
+    return tuple(predictions), map(read, graph.outvars)
+
+
+def init(fn, *args):
+    """Collect floating-point arrays consumed by later operations."""
+    graph, _, _ = _trace(fn, args)
+    return _run(graph)[0]</code></pre>
+  </section>
+  <p><code>pc.init</code> initialises the activation pytree <code>z</code> with the non-scalar floating-point arrays passed between top-level operations in the forward pass. <code>pc.energy</code> evaluates each operation on its inputs from <code>z</code> and returns half the sum of squared prediction errors and the model output.</p>
+  <section id="energy">
+    <pre><code class="language-python">def energy(z, fn, *args):
+    """Predict from z and return half the squared error and the model output."""
+    graph, shape, static = _trace(fn, args)
+    pred, out = _run(graph, z)
+    error = sum(numpy.sum((a - b) ** 2) for a, b in zip(z, pred, strict=True))
+    output = eqx.combine(tree.structure(shape).unflatten(out), static)
+    return error / 2, output</code></pre>
+  </section>
+  <p>On MNIST, we initialise $z$ with <code>pc.init</code> and minimise the sum of the prediction error from <code>pc.energy</code> and the cross-entropy at the output.</p>
+  <section id="epoch">
+    <pre><code class="language-python">cross_entropy = optax.softmax_cross_entropy_with_integer_labels
+
+
+def predictive(model, x, y):
+    z = pc.init(model, x)
+
+    def energy(z):
+        error, output = pc.energy(z, model, x)
+        return error + cross_entropy(output, y)
+
+    for _ in range(16):
+        dz = eqx.filter_grad(energy)(z)
+        z = jax.tree.map(lambda a, g: a - 0.1 * g, z, dz)
+
+    # Hold z fixed for the weight gradient.
+    return energy(jax.lax.stop_gradient(z))
+
+
+@eqx.filter_jit
+@eqx.filter_grad
+def batch_grad(model, x, y):
+    return jax.vmap(predictive, (None, 0, 0))(model, x, y).mean()
+
+
+model = eqx.nn.MLP(
+    784, 10, 128, 2, use_bias=False, use_final_bias=False, key=jr.key(0)
+)
+adam = optax.adam(1e-3)
+state = adam.init(eqx.filter(model, eqx.is_inexact_array))
+
+for x, y in train_loader:
+    updates, state = adam.update(batch_grad(model, x, y), state)
+    model = eqx.apply_updates(model, updates)</code></pre>
+  </section>
+</main>
+<script type="module" src="./app.js?v=15"></script>
+</body>
+</html>
